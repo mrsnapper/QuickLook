@@ -110,17 +110,18 @@ try {
     }
 
     # MicaSetup 2.6.3 writes UninstallString without quotes, which breaks when the user profile path contains spaces.
-    $installHelperRelativePath = "MicaSetup/Helper/Setup/InstallHelper.cs"
-    & $sevenZip x -y "-o$patchWorkDir" $patchedTemplateZip $installHelperRelativePath | Out-Null
+    & $sevenZip x -y "-o$patchWorkDir" $patchedTemplateZip | Out-Null
     if ($LASTEXITCODE -ne 0) {
-        ThrowAndPause "Failed to extract MicaSetup template InstallHelper.cs."
+        ThrowAndPause "Failed to extract the MicaSetup template."
     }
 
-    $installHelperPath = Join-Path $patchWorkDir "MicaSetup\Helper\Setup\InstallHelper.cs"
-    if (-not (Test-Path $installHelperPath)) {
+    $installHelperFiles = @(Get-ChildItem -LiteralPath $patchWorkDir -Filter "InstallHelper.cs" -File -Recurse)
+    if ($installHelperFiles.Count -ne 1) {
         ThrowAndPause "MicaSetup template InstallHelper.cs was not found."
     }
 
+    $installHelperPath = $installHelperFiles[0].FullName
+    $installHelperRelativePath = $installHelperPath.Substring($patchWorkDir.Length + 1) -replace '\\', '/'
     $installHelperContent = [System.IO.File]::ReadAllText($installHelperPath)
     $unquotedUninstallString = 'info.UninstallString ??= Path.Combine(Option.Current.InstallLocation, "Uninst.exe");'
     $quotedUninstallString = 'info.UninstallString ??= "\"" + Path.Combine(Option.Current.InstallLocation, "Uninst.exe") + "\"";'
