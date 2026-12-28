@@ -31,7 +31,7 @@
   "IsUseInstallPathPreferAppDataLocalPrograms": true,
   "IsUseInstallPathPreferAppDataRoaming": false,
   "IsUseRegistryPreferX86": null,
-  "IsAllowFullFolderSecurity": true,
+  "IsAllowFullFolderSecurity": false,
   "IsAllowFirewall": true,
   "IsAllowElevationFallback": false,
   "IsRefreshExplorer": true,
