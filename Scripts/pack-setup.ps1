@@ -109,6 +109,45 @@ try {
         }
     }
 
+    # MicaSetup 2.6.3 writes UninstallString without quotes, which breaks when the user profile path contains spaces.
+    & $sevenZip x -y "-o$patchWorkDir" $patchedTemplateZip | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        ThrowAndPause "Failed to extract the MicaSetup template."
+    }
+
+    $installHelperFiles = @(Get-ChildItem -LiteralPath $patchWorkDir -Filter "InstallHelper.cs" -File -Recurse)
+    if ($installHelperFiles.Count -ne 1) {
+        ThrowAndPause "MicaSetup template InstallHelper.cs was not found."
+    }
+
+    $installHelperPath = $installHelperFiles[0].FullName
+    $installHelperRelativePath = $installHelperPath.Substring($patchWorkDir.Length + 1) -replace '\\', '/'
+    $installHelperContent = [System.IO.File]::ReadAllText($installHelperPath)
+    $unquotedUninstallString = 'info.UninstallString ??= Path.Combine(Option.Current.InstallLocation, "Uninst.exe");'
+    $quotedUninstallString = 'info.UninstallString ??= "\"" + Path.Combine(Option.Current.InstallLocation, "Uninst.exe") + "\"";'
+    if (-not $installHelperContent.Contains($unquotedUninstallString)) {
+        ThrowAndPause "MicaSetup template UninstallString code did not match the expected version."
+    }
+
+    $installHelperContent = $installHelperContent.Replace($unquotedUninstallString, $quotedUninstallString)
+    [System.IO.File]::WriteAllText($installHelperPath, $installHelperContent, $utf8NoBom)
+    Push-Location $patchWorkDir
+    try {
+        & $sevenZip u $patchedTemplateZip $installHelperRelativePath | Out-Null
+    }
+    finally {
+        Pop-Location
+    }
+    if ($LASTEXITCODE -ne 0) {
+        ThrowAndPause "Failed to patch MicaSetup template InstallHelper.cs."
+    }
+
+    $templateJsonPath = $patchedTemplateZip -replace '\\', '/'
+    $micaConfigContent = [System.IO.File]::ReadAllText((Join-Path (Get-Location) "micasetup.json"))
+    $patchedConfigContent = [regex]::Replace($micaConfigContent, '"Template"\s*:\s*"[^"]*"', "`"Template`": `"$templateJsonPath`"", 1)
+    [System.IO.File]::WriteAllText($patchedConfigPath, $patchedConfigContent, $utf8NoBom)
+    $configToUse = $patchedConfigPath
+
     # makemica reads the config file in the Build directory
     & $exePath $configToUse
     $makemicaExitCode = $LASTEXITCODE

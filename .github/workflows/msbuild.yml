@@ -30,7 +30,9 @@ jobs:
       with:
         submodules: recursive
         fetch-depth: 0
-        ref: master
+
+    - name: Fetch upstream version tags
+      run: git fetch --tags https://github.com/QL-Win/QuickLook.git
 
     - name: Add MSBuild to PATH
       uses: microsoft/setup-msbuild@v3

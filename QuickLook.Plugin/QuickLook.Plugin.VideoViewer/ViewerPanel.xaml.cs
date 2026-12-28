@@ -91,6 +91,7 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
         _translationFile = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "Translations.config");
         buttonPlayPause.ToolTip = TranslationHelper.Get("BTN_PlayPause", _translationFile, failsafe: "Play/Pause");
         buttonLoop.ToolTip = TranslationHelper.Get("BTN_Loop", _translationFile, failsafe: "Loop");
+        buttonScreenshot.ToolTip = TranslationHelper.Get("BTN_Screenshot", _translationFile, failsafe: "Save screenshot to Pictures");
         UpdateHardwareAccelerationToolTip();
         playbackSpeedComboBox.ToolTip = TranslationHelper.Get("BTN_PlaybackSpeed", _translationFile, failsafe: "Playback speed");
         buttonMute.ToolTip = TranslationHelper.Get("BTN_Volume", _translationFile, failsafe: "Volume");
@@ -98,6 +99,7 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
 
         buttonPlayPause.Click += TogglePlayPause;
         buttonLoop.Click += ToggleShouldLoop;
+        buttonScreenshot.Click += SaveScreenshot;
         buttonHardwareAcceleration.Click += ToggleHardwareAcceleration;
         playbackSpeedComboBox.SetValue(Popup.PlacementProperty, PlacementMode.Top);
         playbackSpeedComboBox.ItemsSource = new[] { 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 };
@@ -451,6 +453,101 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
     private void ToggleShouldLoop(object sender, EventArgs e)
     {
         ShouldLoop = !ShouldLoop;
+    }
+
+    private void SaveScreenshot(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var frame = CaptureCurrentFrame();
+            if (frame == null)
+            {
+                var unavailableMessage = TranslationHelper.Get(
+                    "MSG_ScreenshotUnavailable",
+                    _translationFile,
+                    failsafe: "The current video frame is not available yet.");
+                MessageBox.Show(
+                    _context.Source as Window,
+                    unavailableMessage,
+                    "QuickLook",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            SaveScreenshotToPictures(frame);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            var errorFormat = TranslationHelper.Get(
+                "MSG_ScreenshotFailed",
+                _translationFile,
+                failsafe: "Could not save screenshot to Pictures: {0}");
+            MessageBox.Show(
+                _context.Source as Window,
+                string.Format(CultureInfo.CurrentCulture, errorFormat, ex.Message),
+                "QuickLook",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private static void SaveScreenshotToPictures(BitmapSource frame)
+    {
+        var picturesFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        if (string.IsNullOrWhiteSpace(picturesFolder))
+            throw new DirectoryNotFoundException("The Windows Pictures folder could not be found.");
+
+        Directory.CreateDirectory(picturesFolder);
+
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(frame));
+        var temporaryPath = Path.Combine(picturesFolder, $".QuickLookScreenshot-{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                encoder.Save(stream);
+
+            for (var number = 1; number <= int.MaxValue; number++)
+            {
+                var destinationPath = Path.Combine(picturesFolder, $"QuickLook Screenshot {number:D3}.png");
+                try
+                {
+                    File.Move(temporaryPath, destinationPath);
+                    return;
+                }
+                catch (IOException) when (File.Exists(destinationPath))
+                {
+                }
+            }
+
+            throw new IOException("No unused screenshot filename is available.");
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+                File.Delete(temporaryPath);
+        }
+    }
+
+    private BitmapSource CaptureCurrentFrame()
+    {
+        var image = mediaElement.CloneSingleFrameD3DImage();
+        if (image == null || image.PixelWidth <= 0 || image.PixelHeight <= 0)
+            return null;
+
+        var width = image.PixelWidth;
+        var height = image.PixelHeight;
+        var visual = new DrawingVisual();
+        using (var drawingContext = visual.RenderOpen())
+            drawingContext.DrawImage(image, new Rect(0, 0, width, height));
+
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private void DetachKeyboardHandler()
