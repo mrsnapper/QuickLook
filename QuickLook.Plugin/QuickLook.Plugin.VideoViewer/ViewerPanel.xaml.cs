@@ -15,7 +15,6 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-using Microsoft.Win32;
 using QuickLook.Common.Annotations;
 using QuickLook.Common.Helpers;
 using QuickLook.Common.Plugin;
@@ -92,7 +91,7 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
         _translationFile = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "Translations.config");
         buttonPlayPause.ToolTip = TranslationHelper.Get("BTN_PlayPause", _translationFile, failsafe: "Play/Pause");
         buttonLoop.ToolTip = TranslationHelper.Get("BTN_Loop", _translationFile, failsafe: "Loop");
-        buttonScreenshot.ToolTip = TranslationHelper.Get("BTN_Screenshot", _translationFile, failsafe: "Take screenshot");
+        buttonScreenshot.ToolTip = TranslationHelper.Get("BTN_Screenshot", _translationFile, failsafe: "Save screenshot to Pictures");
         UpdateHardwareAccelerationToolTip();
         playbackSpeedComboBox.ToolTip = TranslationHelper.Get("BTN_PlaybackSpeed", _translationFile, failsafe: "Playback speed");
         buttonMute.ToolTip = TranslationHelper.Get("BTN_Volume", _translationFile, failsafe: "Volume");
@@ -476,25 +475,7 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
                 return;
             }
 
-            var fileName = Path.GetFileNameWithoutExtension(_context.Title);
-            if (string.IsNullOrWhiteSpace(fileName))
-                fileName = "QuickLook";
-
-            var dialog = new SaveFileDialog
-            {
-                Filter = "PNG image (*.png)|*.png",
-                DefaultExt = ".png",
-                AddExtension = true,
-                FileName = $"{fileName} screenshot.png",
-            };
-
-            if (dialog.ShowDialog(Window.GetWindow(this)) != true)
-                return;
-
-            var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(frame));
-            using var stream = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write);
-            encoder.Save(stream);
+            SaveScreenshotToPictures(frame);
         }
         catch (Exception ex)
         {
@@ -502,13 +483,52 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
             var errorFormat = TranslationHelper.Get(
                 "MSG_ScreenshotFailed",
                 _translationFile,
-                failsafe: "Could not save screenshot: {0}");
+                failsafe: "Could not save screenshot to Pictures: {0}");
             MessageBox.Show(
                 _context.Source as Window,
                 string.Format(CultureInfo.CurrentCulture, errorFormat, ex.Message),
                 "QuickLook",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
+        }
+    }
+
+    private static void SaveScreenshotToPictures(BitmapSource frame)
+    {
+        var picturesFolder = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+        if (string.IsNullOrWhiteSpace(picturesFolder))
+            throw new DirectoryNotFoundException("The Windows Pictures folder could not be found.");
+
+        Directory.CreateDirectory(picturesFolder);
+
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(frame));
+        var temporaryPath = Path.Combine(picturesFolder, $".QuickLookScreenshot-{Guid.NewGuid():N}.tmp");
+
+        try
+        {
+            using (var stream = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                encoder.Save(stream);
+
+            for (var number = 1; number <= int.MaxValue; number++)
+            {
+                var destinationPath = Path.Combine(picturesFolder, $"QuickLook Screenshot {number:D3}.png");
+                try
+                {
+                    File.Move(temporaryPath, destinationPath);
+                    return;
+                }
+                catch (IOException) when (File.Exists(destinationPath))
+                {
+                }
+            }
+
+            throw new IOException("No unused screenshot filename is available.");
+        }
+        finally
+        {
+            if (File.Exists(temporaryPath))
+                File.Delete(temporaryPath);
         }
     }
 

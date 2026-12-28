@@ -196,7 +196,7 @@
                 </Button>
                 <Button x:Name="buttonScreenshot"
                         DockPanel.Dock="Left"
-                        ToolTip="Take screenshot"
+                        ToolTip="Save screenshot to Pictures"
                         Visibility="{Binding HasVideo, ElementName=viewerPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE722;" />
                 </Button>
