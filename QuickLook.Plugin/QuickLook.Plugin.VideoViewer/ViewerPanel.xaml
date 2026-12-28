@@ -194,6 +194,12 @@
                         </Style>
                     </Button.Style>
                 </Button>
+                <Button x:Name="buttonScreenshot"
+                        DockPanel.Dock="Left"
+                        ToolTip="Take screenshot"
+                        Visibility="{Binding HasVideo, ElementName=viewerPanel, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE722;" />
+                </Button>
                 <Button x:Name="buttonHardwareAcceleration"
                         Width="42"
                         Height="22"

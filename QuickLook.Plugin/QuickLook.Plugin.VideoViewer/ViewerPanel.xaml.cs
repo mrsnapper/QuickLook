@@ -15,6 +15,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
+using Microsoft.Win32;
 using QuickLook.Common.Annotations;
 using QuickLook.Common.Helpers;
 using QuickLook.Common.Plugin;
@@ -91,6 +92,7 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
         _translationFile = Path.Combine(Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location), "Translations.config");
         buttonPlayPause.ToolTip = TranslationHelper.Get("BTN_PlayPause", _translationFile, failsafe: "Play/Pause");
         buttonLoop.ToolTip = TranslationHelper.Get("BTN_Loop", _translationFile, failsafe: "Loop");
+        buttonScreenshot.ToolTip = TranslationHelper.Get("BTN_Screenshot", _translationFile, failsafe: "Take screenshot");
         UpdateHardwareAccelerationToolTip();
         playbackSpeedComboBox.ToolTip = TranslationHelper.Get("BTN_PlaybackSpeed", _translationFile, failsafe: "Playback speed");
         buttonMute.ToolTip = TranslationHelper.Get("BTN_Volume", _translationFile, failsafe: "Volume");
@@ -98,6 +100,7 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
 
         buttonPlayPause.Click += TogglePlayPause;
         buttonLoop.Click += ToggleShouldLoop;
+        buttonScreenshot.Click += SaveScreenshot;
         buttonHardwareAcceleration.Click += ToggleHardwareAcceleration;
         playbackSpeedComboBox.SetValue(Popup.PlacementProperty, PlacementMode.Top);
         playbackSpeedComboBox.ItemsSource = new[] { 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2 };
@@ -451,6 +454,80 @@ public partial class ViewerPanel : UserControl, IDisposable, INotifyPropertyChan
     private void ToggleShouldLoop(object sender, EventArgs e)
     {
         ShouldLoop = !ShouldLoop;
+    }
+
+    private void SaveScreenshot(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var frame = CaptureCurrentFrame();
+            if (frame == null)
+            {
+                var unavailableMessage = TranslationHelper.Get(
+                    "MSG_ScreenshotUnavailable",
+                    _translationFile,
+                    failsafe: "The current video frame is not available yet.");
+                MessageBox.Show(
+                    _context.Source as Window,
+                    unavailableMessage,
+                    "QuickLook",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            var fileName = Path.GetFileNameWithoutExtension(_context.Title);
+            if (string.IsNullOrWhiteSpace(fileName))
+                fileName = "QuickLook";
+
+            var dialog = new SaveFileDialog
+            {
+                Filter = "PNG image (*.png)|*.png",
+                DefaultExt = ".png",
+                AddExtension = true,
+                FileName = $"{fileName} screenshot.png",
+            };
+
+            if (dialog.ShowDialog(Window.GetWindow(this)) != true)
+                return;
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(frame));
+            using var stream = new FileStream(dialog.FileName, FileMode.Create, FileAccess.Write);
+            encoder.Save(stream);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            var errorFormat = TranslationHelper.Get(
+                "MSG_ScreenshotFailed",
+                _translationFile,
+                failsafe: "Could not save screenshot: {0}");
+            MessageBox.Show(
+                _context.Source as Window,
+                string.Format(CultureInfo.CurrentCulture, errorFormat, ex.Message),
+                "QuickLook",
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
+    private BitmapSource CaptureCurrentFrame()
+    {
+        var image = mediaElement.CloneSingleFrameD3DImage();
+        if (image == null || image.PixelWidth <= 0 || image.PixelHeight <= 0)
+            return null;
+
+        var width = image.PixelWidth;
+        var height = image.PixelHeight;
+        var visual = new DrawingVisual();
+        using (var drawingContext = visual.RenderOpen())
+            drawingContext.DrawImage(image, new Rect(0, 0, width, height));
+
+        var bitmap = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private void DetachKeyboardHandler()
